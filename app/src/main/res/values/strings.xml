@@ -54,6 +54,8 @@
     <string name="agenda_free_day_message">No events, tasks or reminders.</string>
     <string name="agenda_free_day_not_synced">Couldn’t sync. Entries may be missing.</string>
     <string name="agenda_free_day_add">Add something</string>
+    <string name="agenda_slow_sync_title">Still loading</string>
+    <string name="agenda_slow_sync_message">Entries may be missing.</string>
     <string name="reminder_type_ten_minutes">10 minutes before</string>
     <string name="reminder_type_thirty_minutes">30 minutes before</string>
     <string name="reminder_type_one_hour">1 hour before</string>
