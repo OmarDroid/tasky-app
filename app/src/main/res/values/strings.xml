@@ -50,6 +50,10 @@
     <string name="agenda_item_type_task">task</string>
     <string name="agenda_item_type_reminder">reminder</string>
     <string name="agenda_item_type_event">event</string>
+    <string name="agenda_free_day_title">This day is free</string>
+    <string name="agenda_free_day_message">No events, tasks or reminders.</string>
+    <string name="agenda_free_day_not_synced">Couldn’t sync. Entries may be missing.</string>
+    <string name="agenda_free_day_add">Add something</string>
     <string name="reminder_type_ten_minutes">10 minutes before</string>
     <string name="reminder_type_thirty_minutes">30 minutes before</string>
     <string name="reminder_type_one_hour">1 hour before</string>
