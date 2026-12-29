@@ -34,6 +34,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
@@ -399,7 +400,7 @@ class AgendaDetailViewModel(
         AgendaDetailType.TASK -> AgendaItemDetails.Task(isDone = false)
         AgendaDetailType.REMINDER -> AgendaItemDetails.Reminder
         AgendaDetailType.EVENT -> AgendaItemDetails.Event(
-            toTime = (clock.now() + 1.hours).toLocalDateTime(zone),
+            toTime = (defaultDateTime.toInstant(zone) + 1.hours).toLocalDateTime(zone),
         )
     }
 

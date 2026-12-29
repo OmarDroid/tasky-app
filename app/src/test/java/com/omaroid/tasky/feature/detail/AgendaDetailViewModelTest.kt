@@ -37,6 +37,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import org.junit.After
@@ -103,7 +104,7 @@ class AgendaDetailViewModelTest {
     @After
     fun tearDown() { applicationScope.cancel() }
 
-    private fun vm(handle: SavedStateHandle) = AgendaDetailViewModel(
+    private fun vm(handle: SavedStateHandle, clock: FakeClock = fakeClock) = AgendaDetailViewModel(
         savedStateHandle = handle,
         taskRepository = fakeTaskRepo,
         reminderRepository = fakeReminderRepo,
@@ -115,7 +116,7 @@ class AgendaDetailViewModelTest {
         connectivityMonitor = fakeConnectivity,
         reminderScheduler = fakeReminderScheduler,
         applicationScope = applicationScope,
-        clock = fakeClock,
+        clock = clock,
     )
 
     private fun newReminderVm() =
@@ -406,6 +407,27 @@ class AgendaDetailViewModelTest {
                 assertThat(awaitItem()).isInstanceOf(AgendaDetailEvent.NavigateBack::class)
             }
             assertThat(fakeEventRepo.events).isEmpty()
+        }
+
+    @Test
+    fun `a new event late in the evening of another day ends on the day after that`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = vm(
+                handle = SavedStateHandle(
+                    mapOf(
+                        "type" to AgendaDetailType.EVENT,
+                        "isEditing" to true,
+                        "initialDateEpochDay" to LocalDate(2026, 5, 9).toEpochDays(),
+                    ),
+                ),
+                clock = FakeClock(today.atStartOfDayIn(zone) + 23.hours + 30.minutes),
+            )
+            vm.state.test {
+                val state = awaitItem()
+                assertThat(state.dateTime).isEqualTo(LocalDateTime(2026, 5, 9, 23, 30))
+                assertThat(eventDetails(state).toTime).isEqualTo(LocalDateTime(2026, 5, 10, 0, 30))
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test

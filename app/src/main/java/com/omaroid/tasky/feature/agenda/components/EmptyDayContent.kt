@@ -29,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -54,8 +53,21 @@ fun EmptyDayContent(
     ) {
         when (emptyDay) {
             EmptyDay.SYNCING -> SecondaryText(stringResource(R.string.loading))
-            EmptyDay.FREE, EmptyDay.FREE_NOT_SYNCED -> FreeDayCard(
-                isSynced = emptyDay == EmptyDay.FREE,
+            EmptyDay.SLOW_SYNC, EmptyDay.FREE, EmptyDay.FREE_NOT_SYNCED -> EmptyDayCard(
+                title = stringResource(
+                    if (emptyDay == EmptyDay.SLOW_SYNC) {
+                        R.string.agenda_slow_sync_title
+                    } else {
+                        R.string.agenda_free_day_title
+                    },
+                ),
+                message = stringResource(
+                    when (emptyDay) {
+                        EmptyDay.SLOW_SYNC -> R.string.agenda_slow_sync_message
+                        EmptyDay.FREE_NOT_SYNCED -> R.string.agenda_free_day_not_synced
+                        else -> R.string.agenda_free_day_message
+                    },
+                ),
                 onAction = onAction,
             )
         }
@@ -63,8 +75,9 @@ fun EmptyDayContent(
 }
 
 @Composable
-private fun FreeDayCard(
-    isSynced: Boolean,
+private fun EmptyDayCard(
+    title: String,
+    message: String,
     onAction: (AgendaAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -86,24 +99,11 @@ private fun FreeDayCard(
                 },
             ) {
                 Text(
-                    text = stringResource(R.string.agenda_free_day_title),
+                    text = title,
                     style = MaterialTheme.typography.headlineMedium,
                 )
                 Spacer(Modifier.height(4.dp))
-                SecondaryText(
-                    text = stringResource(
-                        if (isSynced) {
-                            R.string.agenda_free_day_message
-                        } else {
-                            R.string.agenda_free_day_not_synced
-                        },
-                    ),
-                    color = if (isSynced) {
-                        MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                )
+                SecondaryText(message)
             }
             Spacer(Modifier.height(12.dp))
             Box {
@@ -135,12 +135,11 @@ private fun FreeDayCard(
 private fun SecondaryText(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
 ) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = color,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         modifier = modifier,
     )
 }

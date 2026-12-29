@@ -19,6 +19,7 @@ data class ExtendedColors(
     val taskyError: Color,
     val headerBackground: Color,
     val headerOnBackground: Color,
+    val headerSurfaceVariant: Color,
 )
 
 val LocalExtendedColors = staticCompositionLocalOf<ExtendedColors> {
@@ -75,6 +76,7 @@ fun TaskyTheme(
         taskyError = TaskyError,
         headerBackground = TaskyDarkBackground,
         headerOnBackground = TaskyDarkOnSurface,
+        headerSurfaceVariant = TaskyDarkSurfaceVariant,
     )
 
     CompositionLocalProvider(LocalExtendedColors provides extendedColors) {

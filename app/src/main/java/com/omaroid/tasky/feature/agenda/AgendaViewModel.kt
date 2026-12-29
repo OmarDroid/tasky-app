@@ -49,7 +49,7 @@ import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
-private val FIRST_SYNC_PATIENCE = 10.seconds
+private val SYNC_PATIENCE = 10.seconds
 
 private data class LoadedDay(
     val date: LocalDate,
@@ -78,6 +78,8 @@ class AgendaViewModel(
 
     private val _state = MutableStateFlow(AgendaState(today = today))
     private val emptyDay = MutableStateFlow(EmptyDay.SYNCING)
+    private var lastSync = 0
+    private val runningSyncs = mutableSetOf<Int>()
     private val _events = Channel<AgendaEvent>()
     val events = _events.receiveAsFlow()
 
@@ -145,21 +147,35 @@ class AgendaViewModel(
     }
 
     private fun fetchAndSync() {
+        val sync = ++lastSync
+        runningSyncs += sync
+        emptyDay.compareAndSet(EmptyDay.FREE_NOT_SYNCED, EmptyDay.SYNCING)
         viewModelScope.launch {
             val waiting = launch {
-                delay(FIRST_SYNC_PATIENCE)
-                emptyDay.compareAndSet(EmptyDay.SYNCING, EmptyDay.FREE_NOT_SYNCED)
+                delay(SYNC_PATIENCE)
+                emptyDay.compareAndSet(EmptyDay.SYNCING, EmptyDay.SLOW_SYNC)
             }
-            emptyDay.value = try {
+            try {
                 agendaSyncRepository.syncAll()
-                EmptyDay.FREE
+                onSyncWorked(sync)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 /* offline — Room data remains */
-                EmptyDay.FREE_NOT_SYNCED
+                onSyncFailed(sync)
             }
             waiting.cancel()
+        }
+    }
+
+    private fun onSyncWorked(sync: Int) {
+        runningSyncs.removeAll { it <= sync } // an older one that fails later no longer matters
+        emptyDay.value = EmptyDay.FREE
+    }
+
+    private fun onSyncFailed(sync: Int) {
+        if (runningSyncs.remove(sync) && runningSyncs.isEmpty()) {
+            emptyDay.value = EmptyDay.FREE_NOT_SYNCED
         }
     }
 
