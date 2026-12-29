@@ -54,6 +54,18 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+import app.cash.turbine.ReceiveTurbine
+import assertk.assertions.doesNotContain
+import com.omaroid.tasky.core.domain.agenda.repository.AgendaSyncRepository
+import com.omaroid.tasky.core.domain.agenda.repository.TaskRepository
+import com.omaroid.tasky.feature.agenda.model.EmptyDay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AgendaViewModelTest {
@@ -99,19 +111,7 @@ class AgendaViewModelTest {
         fakeAuthRepo = FakeAuthRepository()
         fakeSession = StartupViewModelTest.FakeSessionLocalDataSource(session)
         fakeAgendaSyncRepo = FakeAgendaSyncRepository()
-        viewModel = AgendaViewModel(
-            taskRepository = fakeTaskRepo,
-            reminderRepository = fakeReminderRepo,
-            eventRepository = fakeEventRepo,
-            authRepository = fakeAuthRepo,
-            sessionLocalDataSource = fakeSession,
-            connectivityMonitor = fakeConnectivity,
-            reminderScheduler = fakeReminderScheduler,
-            themePreferenceStorage = fakeThemeStorage,
-            applicationScope = applicationScope,
-            clock = fakeClock,
-            agendaSyncRepository = fakeAgendaSyncRepo,
-        )
+        viewModel = createViewModel()
     }
 
     @After
@@ -640,5 +640,195 @@ class AgendaViewModelTest {
             job.cancel()
 
             assertThat(fakeAgendaSyncRepo.syncCallCount).isEqualTo(2)
+        }
+
+    // ── Free day ──────────────────────────────────────────────────────────────────
+
+    private suspend fun ReceiveTurbine<AgendaState>.awaitUntil(
+        predicate: (AgendaState) -> Boolean,
+    ): AgendaState {
+        while (true) awaitItem().let { if (predicate(it)) return it }
+    }
+
+    private fun createViewModel(
+        taskRepository: TaskRepository = fakeTaskRepo,
+        agendaSyncRepository: AgendaSyncRepository = fakeAgendaSyncRepo,
+    ) = AgendaViewModel(
+        taskRepository = taskRepository,
+        reminderRepository = fakeReminderRepo,
+        eventRepository = fakeEventRepo,
+        authRepository = fakeAuthRepo,
+        sessionLocalDataSource = fakeSession,
+        connectivityMonitor = fakeConnectivity,
+        reminderScheduler = fakeReminderScheduler,
+        themePreferenceStorage = fakeThemeStorage,
+        applicationScope = applicationScope,
+        clock = fakeClock,
+        agendaSyncRepository = agendaSyncRepository,
+    )
+
+    @Test
+    fun `an empty today and an empty other day are free once the sync worked`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val otherDay = LocalDate(2026, 5, 9)
+            viewModel.state.test {
+                val emptyToday = awaitUntil { it.emptyDay == EmptyDay.FREE }
+                assertThat(emptyToday.selectedDate).isEqualTo(today)
+                assertThat(emptyToday.needleTime).isEqualTo(LocalTime(9, 0))
+
+                viewModel.onAction(AgendaAction.OnDateSelected(otherDay))
+                val emptyOtherDay = awaitUntil {
+                    it.selectedDate == otherDay && it.emptyDay == EmptyDay.FREE
+                }
+                assertThat(emptyOtherDay.entries).isEmpty()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a day is free again after its last item is gone and not before`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            fakeReminderRepo.upsertReminder(reminder("r1", today.atStartOfDayIn(zone) + 10.hours))
+            viewModel.state.test {
+                advanceUntilIdle()
+                val withReminder = expectMostRecentItem()
+                assertThat(withReminder.entries.filterIsInstance<AgendaListEntry.Item>()).hasSize(1)
+                assertThat(withReminder.emptyDay).isNull()
+
+                fakeReminderRepo.deleteReminder("r1")
+                assertThat(awaitItem().emptyDay).isEqualTo(EmptyDay.FREE)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `nothing is said about the day before the database has answered`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val databaseAnswers = CompletableDeferred<Unit>()
+            val slowTaskRepo = object : TaskRepository by fakeTaskRepo {
+                override fun observeTasksForDay(startOfDayMs: Long, endOfDayMs: Long) = flow {
+                    databaseAnswers.await()
+                    emitAll(fakeTaskRepo.observeTasksForDay(startOfDayMs, endOfDayMs))
+                }
+            }
+            viewModel = createViewModel(taskRepository = slowTaskRepo)
+            viewModel.state.test {
+                advanceUntilIdle()
+                assertThat(fakeAgendaSyncRepo.syncCallCount).isEqualTo(1)
+                assertThat(expectMostRecentItem().emptyDay).isNull()
+
+                databaseAnswers.complete(Unit)
+                assertThat(awaitUntil { it.emptyDay != null }.emptyDay).isEqualTo(EmptyDay.FREE)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `an empty day is not called free while the first sync runs`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val serverAnswers = CompletableDeferred<Unit>()
+            fakeAgendaSyncRepo.onSync = { serverAnswers.await() }
+            viewModel.state.test {
+                assertThat(awaitUntil { it.emptyDay != null }.emptyDay).isEqualTo(EmptyDay.SYNCING)
+
+                serverAnswers.complete(Unit)
+                assertThat(awaitUntil { it.emptyDay != EmptyDay.SYNCING }.emptyDay)
+                    .isEqualTo(EmptyDay.FREE)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a day the sync has just filled is never called free`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val slowToNotice = object : TaskRepository by fakeTaskRepo {
+                override fun observeTasksForDay(startOfDayMs: Long, endOfDayMs: Long) =
+                    fakeTaskRepo.observeTasksForDay(startOfDayMs, endOfDayMs)
+                        .onEach { if (it.isNotEmpty()) delay(50.milliseconds) }
+            }
+            fakeAgendaSyncRepo.onSync = {
+                delay(1.seconds)
+                fakeTaskRepo.upsertTask(task("remote-t1", today.atStartOfDayIn(zone) + 10.hours))
+            }
+            viewModel = createViewModel(taskRepository = slowToNotice)
+            viewModel.state.test {
+                val said = mutableListOf<EmptyDay?>()
+                val filled = awaitUntil { state ->
+                    said += state.emptyDay
+                    state.entries.any { it is AgendaListEntry.Item }
+                }
+                assertThat(filled.emptyDay).isNull()
+                assertThat(said).contains(EmptyDay.SYNCING)
+                assertThat(said).doesNotContain(EmptyDay.FREE)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `an empty day says that entries may be missing after a failed sync`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            fakeAgendaSyncRepo.error = RuntimeException("network error")
+            viewModel.state.test {
+                advanceUntilIdle()
+                assertThat(expectMostRecentItem().emptyDay).isEqualTo(EmptyDay.FREE_NOT_SYNCED)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a first sync without an answer stops the waiting after ten seconds but still counts later`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val serverAnswers = CompletableDeferred<Unit>()
+            fakeAgendaSyncRepo.onSync = { serverAnswers.await() }
+            viewModel.state.test {
+                advanceTimeBy(9_999L)
+                assertThat(expectMostRecentItem().emptyDay).isEqualTo(EmptyDay.SYNCING)
+                advanceTimeBy(2L)
+                assertThat(expectMostRecentItem().emptyDay).isEqualTo(EmptyDay.FREE_NOT_SYNCED)
+
+                serverAnswers.complete(Unit)
+                assertThat(awaitItem().emptyDay).isEqualTo(EmptyDay.FREE)
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `a later sync changes nothing while it runs`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            viewModel.state.test {
+                awaitUntil { it.emptyDay == EmptyDay.FREE }
+                cancelAndIgnoreRemainingEvents()
+            }
+            advanceTimeBy(5_001L)
+            fakeAgendaSyncRepo.onSync = { CompletableDeferred<Unit>().await() }
+            viewModel.state.test {
+                advanceTimeBy(20_000L)
+                assertThat(fakeAgendaSyncRepo.syncCallCount).isEqualTo(2)
+                assertThat(expectMostRecentItem().emptyDay).isEqualTo(EmptyDay.FREE)
+                expectNoEvents()
+                cancelAndIgnoreRemainingEvents()
+            }
+        }
+
+    @Test
+    fun `the items and the free day of the old date are gone as soon as the date changes`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val tomorrow = LocalDate(2026, 5, 7)
+            fakeTaskRepo.upsertTask(task("tomorrow-task", tomorrow.atStartOfDayIn(zone) + 1.hours))
+            viewModel.state.test {
+                awaitUntil { it.emptyDay == EmptyDay.FREE }
+
+                viewModel.onAction(AgendaAction.OnDateSelected(tomorrow))
+                val changing = awaitUntil { it.selectedDate == tomorrow }
+                assertThat(changing.emptyDay).isNull()
+                val loaded = awaitUntil { it.entries.isNotEmpty() }
+                assertThat(loaded.emptyDay).isNull()
+
+                viewModel.onAction(AgendaAction.OnDateSelected(today))
+                val changingBack = awaitUntil { it.selectedDate == today }
+                assertThat(changingBack.entries).isEmpty()
+                assertThat(changingBack.emptyDay).isNull()
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 }

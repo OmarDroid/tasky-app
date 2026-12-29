@@ -15,12 +15,14 @@ import com.omaroid.tasky.core.domain.session.SessionLocalDataSource
 import com.omaroid.tasky.core.presentation.util.InitialsFormatter
 import com.omaroid.tasky.core.presentation.util.UiText
 import com.omaroid.tasky.feature.agenda.model.AgendaItemUi
+import com.omaroid.tasky.feature.agenda.model.EmptyDay
 import com.omaroid.tasky.feature.agenda.model.buildAgendaListEntries
 import com.omaroid.tasky.feature.agenda.model.toUi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
@@ -38,6 +40,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.plus
@@ -45,6 +48,14 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.todayIn
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+
+private val FIRST_SYNC_PATIENCE = 10.seconds
+
+private data class LoadedDay(
+    val date: LocalDate,
+    val items: List<AgendaItemUi>,
+    val whenEmpty: EmptyDay,
+)
 
 class AgendaViewModel(
     private val taskRepository: TaskRepository,
@@ -66,14 +77,17 @@ class AgendaViewModel(
     private var currentUserId: String? = null
 
     private val _state = MutableStateFlow(AgendaState(today = today))
+    private val emptyDay = MutableStateFlow(EmptyDay.SYNCING)
     private val _events = Channel<AgendaEvent>()
     val events = _events.receiveAsFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state = _state
-        .map { it.selectedDate }
-        .distinctUntilChanged()
-        .flatMapLatest { date ->
+    val state = combine(
+        _state.map { it.selectedDate }.distinctUntilChanged(),
+        emptyDay, // reads the day again after a sync, so its new items arrive before "free"
+        ::Pair,
+    )
+        .flatMapLatest { (date, emptyDay) ->
             val zone = TimeZone.currentSystemDefault()
             val startMs = date.atStartOfDayIn(zone).toEpochMilliseconds()
             val endMs = date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone).toEpochMilliseconds()
@@ -82,15 +96,21 @@ class AgendaViewModel(
                 reminderRepository.observeRemindersForDay(startMs, endMs),
                 eventRepository.observeEventsForDay(startMs, endMs),
             ) { tasks, reminders, events ->
-                (tasks + reminders + events).map { it.toUi(currentUserId) }
+                LoadedDay(
+                    date = date,
+                    items = (tasks + reminders + events).map { it.toUi(currentUserId) },
+                    whenEmpty = emptyDay,
+                )
             }
         }
-        .combine(_state) { items, s ->
+        .combine(_state) { day, s ->
+            if (day.date != s.selectedDate) return@combine s
             val zone = TimeZone.currentSystemDefault()
             val needle = if (s.selectedDate == today) clock.now().toLocalDateTime(zone).time else null
             s.copy(
                 needleTime = needle,
-                entries = buildAgendaListEntries(items, needle),
+                entries = buildAgendaListEntries(day.items, needle),
+                emptyDay = day.whenEmpty.takeIf { day.items.isEmpty() },
             )
         }
         .onStart {
@@ -126,12 +146,20 @@ class AgendaViewModel(
 
     private fun fetchAndSync() {
         viewModelScope.launch {
-            try {
-                agendaSyncRepository.syncAll()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                /* offline — Room data remains */
+            val waiting = launch {
+                delay(FIRST_SYNC_PATIENCE)
+                emptyDay.compareAndSet(EmptyDay.SYNCING, EmptyDay.FREE_NOT_SYNCED)
             }
+            emptyDay.value = try {
+                agendaSyncRepository.syncAll()
+                EmptyDay.FREE
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                /* offline — Room data remains */
+                EmptyDay.FREE_NOT_SYNCED
+            }
+            waiting.cancel()
         }
     }
 

@@ -5,6 +5,7 @@ import com.omaroid.tasky.core.domain.preferences.ThemePreference
 import com.omaroid.tasky.core.presentation.util.UiText
 import com.omaroid.tasky.feature.agenda.model.AgendaItemUi
 import com.omaroid.tasky.feature.agenda.model.AgendaListEntry
+import com.omaroid.tasky.feature.agenda.model.EmptyDay
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -27,6 +28,7 @@ data class AgendaState(
     val selectedDateLabel: UiText = UiText.StringResource(R.string.today),
     val needleTime: LocalTime? = null,
     val entries: List<AgendaListEntry> = emptyList(),
+    val emptyDay: EmptyDay? = null,
     val isLoading: Boolean = false,
     val username: String = "",
     val userInitials: String = "",
