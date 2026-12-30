@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,14 +39,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyDarkBackground
 import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyTheme
-import com.omaroid.tasky.core.presentation.util.afterMenuExit
+import com.omaroid.tasky.core.presentation.designsystem.theme.extendedColors
 import com.omaroid.tasky.core.presentation.util.ObserveAsEvents
+import com.omaroid.tasky.feature.agenda.components.AgendaCreateMenu
 import com.omaroid.tasky.feature.agenda.components.AgendaDateStrip
 import com.omaroid.tasky.feature.agenda.components.AgendaDeleteDialog
 import com.omaroid.tasky.feature.agenda.components.AgendaItemList
 import com.omaroid.tasky.feature.agenda.components.AgendaToolbar
+import com.omaroid.tasky.feature.agenda.components.EmptyDayContent
 import com.omaroid.tasky.feature.agenda.model.AgendaItemUi
 import com.omaroid.tasky.feature.agenda.model.buildAgendaListEntries
 import kotlinx.coroutines.launch
@@ -72,6 +68,7 @@ fun AgendaRoot(
     // into the SAME OnDateJumped recenter/label logic the old date-picker used to drive.
     jumpedDate: LocalDate? = null,
     viewModel: AgendaViewModel = koinViewModel(),
+    modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -117,6 +114,7 @@ fun AgendaRoot(
         onAction = viewModel::onAction,
         snackbarHostState = snackbarHostState,
         onNavigateToCalendar = onNavigateToCalendar,
+        modifier = modifier,
     )
 }
 
@@ -125,19 +123,12 @@ fun AgendaScreen(
     state: AgendaState,
     onAction: (AgendaAction) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    onNavigateToCalendar: (LocalDate) -> Unit = {}, // last + defaulted: positional previews unaffected
+    onNavigateToCalendar: (LocalDate) -> Unit = {}, // defaulted: positional previews unaffected
+    modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
-
-    // Mirror AgendaItemMenu.selectThenDismiss: close the type picker first, then defer the create
-    // action so the dropdown's exit transition plays before navigation tears it out of composition.
-    fun dismissThen(action: AgendaAction) {
-        onAction(AgendaAction.OnTypePickerDismissed)
-        scope.afterMenuExit { onAction(action) }
-    }
-
     Scaffold(
-        containerColor = TaskyDarkBackground,
+        modifier = modifier,
+        containerColor = extendedColors.headerBackground,
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
@@ -175,13 +166,17 @@ fun AgendaScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         )
-                        AgendaItemList(
-                            entries = state.entries,
-                            onItemOpen = { onAction(AgendaAction.OnItemOpened(it)) },
-                            onItemEdit = { onAction(AgendaAction.OnItemEdited(it)) },
-                            onItemDeleteRequest = { onAction(AgendaAction.OnItemDeleteClicked(it)) },
-                            onTaskToggle = { onAction(AgendaAction.OnTaskToggled(it)) },
-                        )
+                        if (state.emptyDay == null) {
+                            AgendaItemList(
+                                entries = state.entries,
+                                onItemOpen = { onAction(AgendaAction.OnItemOpened(it)) },
+                                onItemEdit = { onAction(AgendaAction.OnItemEdited(it)) },
+                                onItemDeleteRequest = { onAction(AgendaAction.OnItemDeleteClicked(it)) },
+                                onTaskToggle = { onAction(AgendaAction.OnTaskToggled(it)) },
+                            )
+                        } else {
+                            EmptyDayContent(emptyDay = state.emptyDay, onAction = onAction)
+                        }
                     }
                 }
             }
@@ -204,26 +199,10 @@ fun AgendaScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "New item")
                 }
-                DropdownMenu(
+                AgendaCreateMenu(
                     expanded = state.isTypePickerVisible,
-                    onDismissRequest = { onAction(AgendaAction.OnTypePickerDismissed) },
-                ) {
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.CalendarMonth, null) },
-                        text = { Text("Event") },
-                        onClick = { dismissThen(AgendaAction.OnCreateEvent) },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.CheckCircle, null) },
-                        text = { Text("Task") },
-                        onClick = { dismissThen(AgendaAction.OnCreateTask) },
-                    )
-                    DropdownMenuItem(
-                        leadingIcon = { Icon(Icons.Default.Notifications, null) },
-                        text = { Text("Reminder") },
-                        onClick = { dismissThen(AgendaAction.OnCreateReminder) },
-                    )
-                }
+                    onAction = onAction,
+                )
             }
         }
     }

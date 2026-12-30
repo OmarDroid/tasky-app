@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -33,12 +34,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyDarkBackground
-import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyDarkOnSurface
-import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyDarkSurfaceVariant
+import androidx.compose.ui.unit.sp
 import com.omaroid.tasky.core.domain.preferences.ThemePreference
-import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyError
 import com.omaroid.tasky.core.presentation.designsystem.theme.TaskyTheme
+import com.omaroid.tasky.core.presentation.designsystem.theme.extendedColors
 import com.omaroid.tasky.core.presentation.util.afterMenuExit
 import com.omaroid.tasky.feature.agenda.YearMonth
 import kotlinx.datetime.Month
@@ -62,7 +61,7 @@ fun AgendaToolbar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(TaskyDarkBackground)
+            .background(extendedColors.headerBackground)
             // safeDrawingPadding (not statusBarsPadding alone) so a landscape display cutout on the
             // side is also cleared — statusBarsPadding only covers the top status bar.
             .safeDrawingPadding()
@@ -71,20 +70,28 @@ fun AgendaToolbar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.clickable(onClick = onMonthClick),
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clickable(onClick = onMonthClick),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = displayedMonth.month.name.lowercase().replaceFirstChar { it.uppercase() },
+                modifier = Modifier.weight(1f, fill = false),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
-                color = TaskyDarkOnSurface,
+                color = extendedColors.headerOnBackground,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 8.sp,
+                    maxFontSize = MaterialTheme.typography.titleSmall.fontSize,
+                ),
+                maxLines = 1,
             )
             Icon(
                 imageVector = Icons.Default.ArrowDropDown,
                 contentDescription = "Open date picker",
-                tint = TaskyDarkOnSurface,
+                tint = extendedColors.headerOnBackground,
             )
         }
 
@@ -106,7 +113,7 @@ fun AgendaToolbar(
                 Icon(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = "Open calendar",
-                    tint = TaskyDarkOnSurface,
+                    tint = extendedColors.headerOnBackground,
                 )
             }
 
@@ -120,7 +127,7 @@ fun AgendaToolbar(
                         ThemePreference.DARK -> Icons.Default.DarkMode
                     },
                     contentDescription = "Toggle theme",
-                    tint = TaskyDarkOnSurface,
+                    tint = extendedColors.headerOnBackground,
                 )
             }
 
@@ -129,8 +136,8 @@ fun AgendaToolbar(
                     onClick = onProfileClick,
                     modifier = Modifier.size(34.dp),
                     shape = CircleShape,
-                    color = TaskyDarkSurfaceVariant,
-                    contentColor = TaskyDarkOnSurface,
+                    color = extendedColors.headerSurfaceVariant,
+                    contentColor = extendedColors.headerOnBackground,
                 ) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
@@ -138,8 +145,14 @@ fun AgendaToolbar(
                     ) {
                         Text(
                             text = userInitials,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
+                            autoSize = TextAutoSize.StepBased(
+                                minFontSize = 6.sp,
+                                maxFontSize = MaterialTheme.typography.labelSmall.fontSize,
+                            ),
+                            maxLines = 1,
                         )
                     }
                 }
@@ -148,7 +161,7 @@ fun AgendaToolbar(
                     onDismissRequest = onProfileMenuDismiss,
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Log out", color = TaskyError) },
+                        text = { Text("Log out", color = extendedColors.taskyError) },
                         // Close the menu first, then defer logout so the menu's exit transition
                         // plays before navigation to the login screen tears this down.
                         onClick = {
@@ -156,7 +169,7 @@ fun AgendaToolbar(
                             scope.afterMenuExit(onLogout)
                         },
                         leadingIcon = {
-                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = TaskyError)
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = extendedColors.taskyError)
                         },
                     )
                 }

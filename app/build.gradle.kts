@@ -122,6 +122,8 @@ dependencies {
     // Robolectric — provides a real android.os.Bundle on the JVM so ViewModels that decode
     // type-safe nav args via savedStateHandle.toRoute<T>() can be unit-tested without an emulator.
     testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
